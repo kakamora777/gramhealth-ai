@@ -81,7 +81,7 @@ def require_patient(authorization: str | None) -> str:
     try:
         decoded = firebase_auth.verify_id_token(authorization.removeprefix("Bearer "))
         uid = decoded["uid"]
-        user_doc = firestore.client().collection("users").document(uid).get()
+        user_doc = firestore.client(database_id="default").collection("users").document(uid).get()
         if not user_doc.exists:
             raise HTTPException(status_code=403, detail="Your GramHealth profile was not found.")
         profile = user_doc.to_dict() or {}
@@ -97,7 +97,7 @@ def require_patient(authorization: str | None) -> str:
 def get_platform_context() -> str:
     """Read only public directory / inventory fields; never load patient records here."""
     try:
-        store = firestore.client()
+        store = firestore.client(database_id="default")
         doctor_rows = []
         for snap in store.collection('doctors').where('verified', '==', True).limit(40).stream():
             data = snap.to_dict() or {}

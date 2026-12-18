@@ -4,7 +4,7 @@ import { getFirestore, Timestamp } from 'firebase-admin/firestore'
 import { getMessaging } from 'firebase-admin/messaging'
 
 initializeApp()
-const db = getFirestore()
+const db = getFirestore('default')
 
 // Runs every five minutes. Appointment reminders are stored in Firestore and
 // sent as browser push notifications when the user has enabled notifications.

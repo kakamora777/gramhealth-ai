@@ -25,7 +25,7 @@ A React + TypeScript rural healthcare platform with separate patient and profess
 2. Add a **Web App** to the project and copy its Firebase configuration.
 3. In **Authentication → Sign-in method**, enable **Phone**.
 4. In **Authentication → Settings → Authorized domains**, add `localhost` for local development and your deployed domain for production.
-5. In **Firestore Database**, create a database (production mode is recommended).
+5. In **Firestore Database**, create the `default` database in production mode. Keep the Database ID as `default`; the application and deploy configuration target that ID.
 6. Copy `frontend/.env.example` to `frontend/.env` and fill in the Firebase Web App values:
 
 ```env
