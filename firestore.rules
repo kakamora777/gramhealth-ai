@@ -1,0 +1,99 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isSelf(uid) { return signedIn() && request.auth.uid == uid; }
+    function isAdmin() {
+      return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin';
+    }
+    function activeHealthWorker() {
+      return signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'healthWorker';
+    }
+
+    match /users/{uid} {
+      allow create: if isSelf(uid)
+        && request.resource.data.uid == uid
+        && request.resource.data.role in ['patient', 'doctor', 'healthWorker']
+        && request.resource.data.status == (request.resource.data.role == 'patient' ? 'active' : 'pending');
+      allow read: if isSelf(uid) || isAdmin();
+      allow update: if isAdmin() || (isSelf(uid)
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'preferredLanguage', 'updatedAt']));
+      allow delete: if isAdmin();
+
+      match /fcmTokens/{tokenId} {
+        allow read, write, delete: if isSelf(uid);
+      }
+    }
+
+    match /doctors/{uid} {
+      allow read: if signedIn() && (isAdmin() || isSelf(uid) || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'patient');
+      allow create: if isSelf(uid) && request.resource.data.uid == uid && request.resource.data.verified == false;
+      allow update: if isAdmin() || (isSelf(uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.verified == resource.data.verified
+        && (!resource.data.verified || request.resource.data.qualification == resource.data.qualification)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'specialty', 'qualification', 'experienceYears', 'isOnline', 'location', 'locationUpdatedAt', 'updatedAt']));
+      allow delete: if isAdmin();
+    }
+
+    match /healthWorkers/{uid} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow create: if isSelf(uid) && request.resource.data.uid == uid && request.resource.data.verified == false;
+      allow update: if isAdmin() || (isSelf(uid)
+        && request.resource.data.verified == resource.data.verified
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'dispensaryId', 'updatedAt']));
+      allow delete: if isAdmin();
+    }
+
+    match /appointments/{appointmentId} {
+      allow create: if signedIn()
+        && request.resource.data.patientId == request.auth.uid
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'patient'
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active'
+        && request.resource.data.status == 'requested'
+        && request.resource.data.startsAt > request.time
+        && request.resource.data.doctorId is string
+        && exists(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId))
+        && get(/databases/$(database)/documents/doctors/$(request.resource.data.doctorId)).data.verified == true;
+      allow read: if signedIn() && (resource.data.patientId == request.auth.uid || (resource.data.doctorId == request.auth.uid && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' && get(/databases/$(database)/documents/doctors/$(request.auth.uid)).data.verified == true) || isAdmin());
+      allow update: if signedIn() && (
+        (resource.data.patientId == request.auth.uid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) && request.resource.data.status == 'cancelled') ||
+        (resource.data.doctorId == request.auth.uid && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' && get(/databases/$(database)/documents/doctors/$(request.auth.uid)).data.verified == true && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt']) && request.resource.data.status in ['confirmed', 'cancelled', 'completed']) || isAdmin()
+      );
+      allow delete: if isAdmin();
+    }
+
+    match /dispensaries/{dispensaryId} {
+      allow read: if signedIn();
+      allow create: if activeHealthWorker() || isAdmin();
+      allow update: if isAdmin() || (activeHealthWorker() && resource.data.createdBy == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    match /medicines/{medicineId} {
+      allow read: if signedIn();
+      allow create: if (activeHealthWorker() || isAdmin()) && request.resource.data.quantity is number && request.resource.data.quantity >= 0;
+      allow update: if (activeHealthWorker() || isAdmin()) && request.resource.data.quantity is number && request.resource.data.quantity >= 0;
+      allow delete: if activeHealthWorker() || isAdmin();
+    }
+
+    match /healthRecords/{recordId} {
+      allow create: if signedIn() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'patient' && request.resource.data.ownerUid == request.auth.uid && request.resource.data.sharedWith is list && request.resource.data.title is string && request.resource.data.title.size() <= 120 && request.resource.data.description is string && request.resource.data.description.size() <= 5000;
+      allow read: if signedIn() && (resource.data.ownerUid == request.auth.uid || (request.auth.uid in resource.data.sharedWith && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'doctor' && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' && get(/databases/$(database)/documents/doctors/$(request.auth.uid)).data.verified == true) || isAdmin());
+      allow update: if signedIn() && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['title', 'description', 'sharedWith', 'updatedAt']);
+      allow delete: if signedIn() && resource.data.ownerUid == request.auth.uid;
+    }
+
+    match /notifications/{uid}/items/{notificationId} {
+      allow read: if isSelf(uid) || isAdmin();
+      allow update: if isSelf(uid) && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      allow create, delete: if isAdmin();
+    }
+  }
+}

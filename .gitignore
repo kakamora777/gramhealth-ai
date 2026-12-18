@@ -1,0 +1,14 @@
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+frontend/dist/
+functions/lib/
+*.tsbuildinfo
+.firebase/
+.firebaserc
+backend/serviceAccountKey.json
+serviceAccountKey.json
