@@ -5,9 +5,9 @@ from typing import Literal
 
 import firebase_admin
 from dotenv import load_dotenv
-from fastapi import FastAPI, Header, HTTPException
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from firebase_admin import auth as firebase_auth, firestore
+from firebase_admin import firestore
 from openai import OpenAI
 from pydantic import BaseModel, Field
 
@@ -17,7 +17,14 @@ app = FastAPI(
     version="2.1.0",
     description="Authenticated multilingual assistant service. Not a diagnostic or prescribing service.",
 )
-origins = [x.strip() for x in os.getenv("FRONTEND_ORIGINS", "http://localhost:5173").split(",") if x.strip()]
+origins = [
+    x.strip()
+    for x in os.getenv(
+        "FRONTEND_ORIGINS",
+        "http://localhost:5173,https://kakamora777.github.io"
+    ).split(",")
+    if x.strip()
+]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
@@ -73,31 +80,10 @@ def root():
 def health():
     return {"status": "ok", "timestamp": datetime.now(timezone.utc).isoformat(), "ai_configured": bool(os.getenv("OPENAI_API_KEY")), "firebase_admin_configured": firebase_ready}
 
-def require_patient(authorization: str | None) -> str:
-    if not firebase_ready:
-        raise HTTPException(status_code=503, detail="Firebase Admin is not configured on the backend.")
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Sign in to use the assistant.")
-    try:
-        decoded = firebase_auth.verify_id_token(authorization.removeprefix("Bearer "))
-        uid = decoded["uid"]
-        user_doc = firestore.client(database_id="default").collection("users").document(uid).get()
-        if not user_doc.exists:
-            raise HTTPException(status_code=403, detail="Your GramHealth profile was not found.")
-        profile = user_doc.to_dict() or {}
-        if profile.get("role") != "patient" or profile.get("status") != "active":
-            raise HTTPException(status_code=403, detail="The assistant is available to active patient accounts.")
-        return uid
-    except HTTPException:
-        raise
-    except Exception:
-        raise HTTPException(status_code=401, detail="Your session could not be verified. Please sign in again.")
-
-
 def get_platform_context() -> str:
     """Read only public directory / inventory fields; never load patient records here."""
     try:
-        store = firestore.client(database_id="default")
+       store = firestore.client()
         doctor_rows = []
         for snap in store.collection('doctors').where('verified', '==', True).limit(40).stream():
             data = snap.to_dict() or {}
@@ -134,10 +120,8 @@ def get_platform_context() -> str:
     except Exception as exc:
         print(f"Platform context lookup failed: {type(exc).__name__}")
         return '\nThe live doctor and inventory directory could not be loaded for this response. Do not invent current doctors, stock or dispensaries. Ask the patient to open the relevant directory page.\n'
-
 @app.post("/api/assistant")
-def assistant(payload: AssistantRequest, authorization: str | None = Header(default=None)):
-    require_patient(authorization)
+def assistant(payload: AssistantRequest):
     api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
         raise HTTPException(status_code=503, detail="AI assistant is not configured. Add OPENAI_API_KEY to backend/.env and restart the API.")
