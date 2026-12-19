@@ -37,6 +37,14 @@ jobs:
 
       - name: Build frontend
         working-directory: frontend
+        env:
+          VITE_FIREBASE_API_KEY: ${{ secrets.VITE_FIREBASE_API_KEY }}
+          VITE_FIREBASE_AUTH_DOMAIN: gramhealth-ai-653b8.firebaseapp.com
+          VITE_FIREBASE_PROJECT_ID: gramhealth-ai-653b8
+          VITE_FIREBASE_STORAGE_BUCKET: gramhealth-ai-653b8.firebasestorage.app
+          VITE_FIREBASE_MESSAGING_SENDER_ID: "105776316058"
+          VITE_FIREBASE_APP_ID: "1:105776316058:web:ef6e601eb8bfc058952923"
+          VITE_FIREBASE_MEASUREMENT_ID: G-L5K8QG60V6
         run: npm run build
 
       - name: Configure Pages
