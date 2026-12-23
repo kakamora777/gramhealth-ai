@@ -137,7 +137,7 @@ def assistant(payload: AssistantRequest):
                 *history,
             ],
             temperature=0.35,
-            max_tokens=700,
+            max_tokens=1000,
         )
         reply = response.choices[0].message.content or "I couldn't prepare a response. Please try again or contact a qualified healthcare professional."
         return {"reply": reply, "language": payload.language, "clinical_decision": False}
